@@ -1,0 +1,306 @@
+// Khadamak / خدّامك — ER Schema for https://dbdiagram.io
+// Paste this file content into dbdiagram.io → Import → DBML
+
+Project Khadamak {
+  database_type: 'MySQL'
+  Note: 'Marketplace connecting customers with service providers'
+}
+
+// ============ ACCOUNTS ============
+
+Table users {
+  id integer [pk, increment]
+  username varchar [unique, not null]
+  email varchar
+  password varchar [not null]
+  first_name varchar
+  last_name varchar
+  role varchar [note: 'customer | provider | admin']
+  phone varchar [unique]
+  avatar varchar
+  preferred_language varchar [default: 'ar']
+  is_verified boolean [default: false]
+  is_active_provider boolean [default: false]
+  last_seen datetime
+  fcm_token varchar
+  created_at datetime
+  updated_at datetime
+}
+
+Table customers {
+  id integer [pk, increment]
+  user_id integer [unique, ref: > users.id]
+  address text
+  city varchar
+  latitude decimal
+  longitude decimal
+  total_orders integer [default: 0]
+  referral_code varchar [unique]
+  referred_by_id integer [ref: > customers.id]
+  loyalty_points integer [default: 0]
+}
+
+Table service_providers {
+  id integer [pk, increment]
+  user_id integer [unique, ref: > users.id]
+  bio_ar text
+  bio_en text
+  national_id varchar
+  id_document varchar
+  kyc_status varchar [note: 'pending | approved | rejected']
+  kyc_notes text
+  years_experience smallint
+  hourly_rate decimal
+  service_radius_km smallint
+  work_city varchar
+  latitude decimal
+  longitude decimal
+  is_available boolean
+  is_featured boolean
+  badge_tier varchar
+  average_rating decimal
+  total_reviews integer
+  completed_jobs integer
+  acceptance_rate decimal
+  total_earnings decimal
+  portfolio_description text
+  banned boolean
+  ban_reason text
+}
+
+Table provider_availability {
+  id integer [pk, increment]
+  provider_id integer [ref: > service_providers.id]
+  day_of_week smallint
+  start_time time
+  end_time time
+  is_active boolean
+  indexes {
+    (provider_id, day_of_week, start_time) [unique]
+  }
+}
+
+Table favorite_providers {
+  id integer [pk, increment]
+  customer_id integer [ref: > customers.id]
+  provider_id integer [ref: > service_providers.id]
+  created_at datetime
+  indexes {
+    (customer_id, provider_id) [unique]
+  }
+}
+
+Table admin_logs {
+  id integer [pk, increment]
+  admin_id integer [ref: > users.id]
+  action varchar
+  target_model varchar
+  target_id varchar
+  details json
+  ip_address varchar
+  created_at datetime
+}
+
+// ============ SERVICES ============
+
+Table service_categories {
+  id integer [pk, increment]
+  slug varchar [unique]
+  name_ar varchar
+  name_en varchar
+  description_ar text
+  description_en text
+  icon varchar
+  color varchar
+  is_active boolean
+  sort_order smallint
+}
+
+Table services {
+  id integer [pk, increment]
+  category_id integer [ref: > service_categories.id]
+  name_ar varchar
+  name_en varchar
+  description_ar text
+  description_en text
+  base_price decimal
+  is_active boolean
+}
+
+Table provider_services {
+  id integer [pk, increment]
+  provider_id integer [ref: > service_providers.id]
+  service_id integer [ref: > services.id]
+  price decimal
+  description text
+  is_active boolean
+  indexes {
+    (provider_id, service_id) [unique]
+  }
+}
+
+Table portfolio_images {
+  id integer [pk, increment]
+  provider_id integer [ref: > service_providers.id]
+  image varchar
+  caption varchar
+  created_at datetime
+}
+
+Table promo_codes {
+  id integer [pk, increment]
+  code varchar [unique]
+  discount_percent decimal
+  discount_amount decimal
+  max_uses integer
+  used_count integer
+  valid_from datetime
+  valid_until datetime
+  is_active boolean
+  min_order_amount decimal
+}
+
+// ============ ORDERS ============
+
+Table orders {
+  id integer [pk, increment]
+  order_number varchar [unique]
+  customer_id integer [ref: > customers.id]
+  provider_id integer [ref: > service_providers.id, null]
+  service_id integer [ref: > services.id]
+  status varchar [note: 'pending|accepted|in_progress|completed|cancelled|disputed']
+  title varchar
+  description text
+  address text
+  city varchar
+  latitude decimal
+  longitude decimal
+  scheduled_at datetime
+  is_urgent boolean
+  paint_type varchar [note: 'interior|exterior|decorative']
+  paint_quality varchar [note: 'economy|medium|premium']
+  area_sqm decimal
+  estimated_price decimal
+  final_price decimal
+  promo_code_id integer [ref: > promo_codes.id, null]
+  discount_amount decimal
+  platform_commission decimal
+  provider_notes text
+  cancellation_reason text
+  cancelled_by_id integer [ref: > users.id, null]
+  accepted_at datetime
+  started_at datetime
+  completed_at datetime
+  created_at datetime
+  updated_at datetime
+}
+
+Table order_images {
+  id integer [pk, increment]
+  order_id integer [ref: > orders.id]
+  image varchar
+  uploaded_at datetime
+}
+
+Table order_offers {
+  id integer [pk, increment]
+  order_id integer [ref: > orders.id]
+  provider_id integer [ref: > service_providers.id]
+  price decimal
+  message text
+  estimated_duration_hours decimal
+  is_accepted boolean
+  created_at datetime
+  indexes {
+    (order_id, provider_id) [unique]
+  }
+}
+
+Table ratings {
+  id integer [pk, increment]
+  order_id integer [unique, ref: - orders.id]
+  customer_id integer [ref: > customers.id]
+  provider_id integer [ref: > service_providers.id]
+  score smallint
+  comment text
+  punctuality smallint
+  quality smallint
+  communication smallint
+  provider_reply text
+  created_at datetime
+}
+
+Table support_tickets {
+  id integer [pk, increment]
+  order_id integer [ref: > orders.id, null]
+  user_id integer [ref: > users.id]
+  subject varchar
+  message text
+  status varchar [note: 'open|in_progress|resolved|closed']
+  admin_reply text
+  created_at datetime
+  updated_at datetime
+}
+
+// ============ PAYMENTS ============
+
+Table payments {
+  id integer [pk, increment]
+  order_id integer [unique, ref: - orders.id]
+  amount decimal
+  commission decimal
+  provider_payout decimal
+  method varchar [note: 'cash|card|wallet']
+  status varchar [note: 'pending|completed|failed|refunded']
+  transaction_id varchar
+  stripe_payment_intent varchar
+  paid_at datetime
+  created_at datetime
+}
+
+Table provider_payouts {
+  id integer [pk, increment]
+  provider_id integer [ref: > service_providers.id]
+  amount decimal
+  status varchar [note: 'pending|paid|failed']
+  reference varchar
+  created_at datetime
+  paid_at datetime
+}
+
+// ============ CHAT ============
+
+Table conversations {
+  id integer [pk, increment]
+  order_id integer [unique, ref: - orders.id]
+  customer_id integer [ref: > users.id]
+  provider_id integer [ref: > users.id]
+  created_at datetime
+  updated_at datetime
+}
+
+Table messages {
+  id integer [pk, increment]
+  conversation_id integer [ref: > conversations.id]
+  sender_id integer [ref: > users.id]
+  content text
+  attachment varchar
+  is_read boolean
+  read_at datetime
+  created_at datetime
+}
+
+// ============ NOTIFICATIONS ============
+
+Table notifications {
+  id integer [pk, increment]
+  user_id integer [ref: > users.id]
+  type varchar
+  title_ar varchar
+  title_en varchar
+  body_ar text
+  body_en text
+  data json
+  is_read boolean
+  created_at datetime
+}

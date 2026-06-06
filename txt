@@ -1,0 +1,14 @@
+Role	Username	Password
+Admin
+admin
+admin123456
+Customer
+customer1
+test123456
+Provider
+provider_plumber1
+test123456
+
+to make the app work
+docker compose -p khadamak up --build
+http://localhost:8080/admin/accounts/user/

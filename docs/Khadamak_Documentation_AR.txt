@@ -1,0 +1,600 @@
+================================================================================
+                    خدّامك (Khadamak) — التوثيق الكامل
+              منصة ربط العملاء بمقدمي الخدمات والحرفيين
+================================================================================
+
+================================================================================
+1. نظرة عامة على المشروع
+================================================================================
+
+خدّامك (Khadamak) منصة Marketplace عربية تربط العملاء (Customers) بمقدمي 
+الخدمات (Providers) ضمن تصنيفات متعددة: سباكة، كهرباء، دهان، نجارة، تكييف، 
+تنظيف، وغيرها.
+
+الأدوار الثلاثة:
+  - عميل (customer): تصفح الخدمات، إنشاء الطلبات، التقييم
+  - حرفي / مقدم خدمة (provider): إضافة عروض، إدارة الطلبات، الأرباح
+  - مدير (admin): إدارة المستخدمين، KYC، الخدمات، طلبات الحذف
+
+التقنيات:
+  - Backend:  Django 5 + Django REST Framework
+  - Auth:     JWT (SimpleJWT) + أدوار RBAC
+  - Frontend: React 18 + Vite + TypeScript + Tailwind CSS
+  - Database: MySQL 8.0 (utf8mb4) — SQLite للتطوير المحلي فقط
+  - Cache:    Redis 7
+  - Tasks:    Celery + Redis
+  - Real-time: Django Channels + Daphne (WebSockets)
+  - Deploy:   Docker Compose
+
+هيكل المجلدات:
+  backend/     تطبيق Django (apps: accounts, services, orders, payments, chat, notifications, core)
+  frontend/    تطبيق React
+  docs/        مخططات وتوثيق
+  docker-compose.yml   تشغيل كامل (MySQL + Redis + Backend + Frontend)
+
+
+================================================================================
+2. التشغيل
+================================================================================
+
+--- تشغيل محلي (Windows) ---
+  انقر مرتين: run.bat
+  الواجهة: http://localhost:5173
+  API:     http://localhost:8000/api/
+
+--- تشغيل Docker ---
+  cd "مسار_المشروع"
+  set COMPOSE_PROJECT_NAME=khadamak
+  docker compose -p khadamak up --build
+
+  التطبيق (Docker):  http://localhost:8080
+  API:               http://localhost:8000/api/
+  API Docs (Swagger): http://localhost:8000/api/docs/
+  Django Admin:      http://localhost:8000/admin/
+
+  إيقاف: docker compose -p khadamak down
+  إيقاف + حذف قاعدة البيانات: docker compose -p khadamak down -v
+  السجلات: docker compose -p khadamak logs -f backend
+
+--- Backend يدوياً ---
+  cd backend
+  python -m venv venv
+  venv\Scripts\activate
+  pip install -r requirements.txt
+  copy .env.example .env
+  python manage.py migrate
+  python manage.py seed_data
+  python manage.py runserver
+
+--- Frontend يدوياً ---
+  cd frontend
+  npm install
+  npm run dev
+
+
+================================================================================
+3. حسابات الدخول التجريبية (بعد seed_data)
+================================================================================
+
+  الدور          | اسم المستخدم              | كلمة المرور
+  ---------------|---------------------------|------------------
+  مدير           | admin                     | admin123456
+  عميل           | customer1                 | test123456
+  عميل           | customer2 … customer5     | test123456
+  حرفي (سباك)    | provider_plumber1         | test123456
+  حرفي (كهرباء)  | provider_electric1        | test123456
+  حرفي (دهان)    | provider_painter1         | test123456
+
+  ملاحظة: كل الحرفيين في seed_data يستخدمون كلمة المرور: test123456
+  أسماء الحرفيين: provider_plumber1, provider_plumber2, provider_electric1,
+  provider_electric2, provider_painter1, provider_carpenter1, provider_ac1,
+  provider_clean1, provider_mechanic1, provider_it1, provider_barber1, ...
+
+  إعادة تعبئة البيانات:
+    python manage.py seed_data
+    python manage.py seed_data --fresh   (حذف وإعادة إنشاء)
+
+
+================================================================================
+4. قاعدة بيانات MySQL — الإعداد والتشغيل (التركيز الرئيسي)
+================================================================================
+
+--- 4.1 إعدادات Docker (docker-compose.yml) ---
+
+  MYSQL_DATABASE:      khadamak
+  MYSQL_USER:          khadamak
+  MYSQL_PASSWORD:      khadamak_secret
+  MYSQL_ROOT_PASSWORD: root_secret
+  المنفذ:              3306
+  الترميز:             utf8mb4_unicode_ci
+  Volume:              mysql_data (بيانات دائمة)
+
+--- 4.2 متغيرات Backend للاتصال بـ MySQL ---
+
+  DB_ENGINE=mysql
+  DB_NAME=khadamak
+  DB_USER=khadamak
+  DB_PASSWORD=khadamak_secret
+  DB_HOST=mysql          (داخل Docker) أو localhost (محلي)
+  DB_PORT=3306
+
+--- 4.3 إعدادات Django (backend/config/settings.py) ---
+
+  عند DB_ENGINE=mysql:
+    ENGINE: django.db.backends.mysql
+    DRIVER: mysqlclient
+    OPTIONS:
+      charset: utf8mb4
+      init_command: SET sql_mode='STRICT_TRANS_TABLES'
+
+  عند التطوير السريع (افتراضي بدون Docker):
+    DB_ENGINE=sqlite  → ملف backend/db.sqlite3
+
+--- 4.4 التهيئة التلقائية (Docker entrypoint) ---
+
+  1. انتظار جاهزية MySQL (حتى 60 محاولة)
+  2. python manage.py migrate --noinput
+  3. python manage.py seed_data
+  4. python manage.py collectstatic
+  5. تشغيل Daphne على المنفذ 8000
+
+--- 4.5 جداول Django النظامية (تُنشأ تلقائياً) ---
+
+  django_migrations
+  django_session
+  auth_permission, auth_group, auth_group_permissions
+  django_admin_log, django_content_type
+  token_blacklist_outstandingtoken, token_blacklist_blacklistedtoken (JWT)
+
+
+================================================================================
+5. مخطط العلاقات (ER) — ملخص
+================================================================================
+
+  users (1) ────── (1) customers
+  users (1) ────── (1) service_providers
+
+  service_categories (1) ── (N) services
+  service_providers (1) ── (N) provider_services ── (N) services
+
+  customers (1) ── (N) orders ── (0..1) service_providers
+  orders (1) ── (1) payments
+  orders (1) ── (0..1) ratings
+  orders (1) ── (0..1) conversations
+  orders (1) ── (N) order_images
+  orders (1) ── (N) order_offers
+
+  service_providers (1) ── (N) provider_availability
+  customers (N) ── (M) service_providers  عبر favorite_providers
+
+  ملف الرسم: docs/khadamak.schema.dbml  → استيراد في https://dbdiagram.io
+
+
+================================================================================
+6. جداول قاعدة البيانات — تفصيل MySQL
+================================================================================
+
+--------------------------------------------------------------------------------
+6.1 جدول users (المستخدمون)
+--------------------------------------------------------------------------------
+  db_table: users
+  يرث: AbstractUser
+
+  الحقل                  | النوع              | الوصف
+  -----------------------|--------------------|----------------------------------
+  id                     | BIGINT PK          | المعرف
+  username               | VARCHAR unique     | اسم الدخول
+  email                  | VARCHAR            | البريد
+  password               | VARCHAR            | مشفّر
+  first_name, last_name  | VARCHAR            | الاسم
+  role                   | VARCHAR(20)        | customer | provider | admin
+  phone                  | VARCHAR unique     | رقم دولي +966...
+  avatar                 | VARCHAR (ملف)      | صورة الملف الشخصي
+  preferred_language     | VARCHAR(5)         | ar | en
+  is_verified            | BOOLEAN            | حساب موثّق
+  is_active_provider     | BOOLEAN            | نشط كحرفي
+  last_seen              | DATETIME           | آخر ظهور
+  fcm_token              | VARCHAR(512)       | إشعارات Firebase
+  created_at             | DATETIME           | تاريخ الإنشاء
+  updated_at             | DATETIME           | آخر تحديث
+
+--------------------------------------------------------------------------------
+6.2 جدول customers (ملف العميل)
+--------------------------------------------------------------------------------
+  db_table: customers
+
+  الحقل                  | النوع              | الوصف
+  -----------------------|--------------------|----------------------------------
+  id                     | PK                 |
+  user_id                | FK → users         | OneToOne, CASCADE
+  address                | TEXT               | العنوان
+  city                   | VARCHAR(100)       | المدينة
+  latitude               | DECIMAL(9,6)       | خط العرض
+  longitude              | DECIMAL(9,6)       | خط الطول
+  total_orders           | INT                | عدد الطلبات
+  referral_code          | VARCHAR(20) unique | كود الإحالة
+  referred_by_id         | FK → customers     | المُحيل (SET NULL)
+  loyalty_points         | INT                | نقاط الولاء
+
+--------------------------------------------------------------------------------
+6.3 جدول service_providers (ملف الحرفي)
+--------------------------------------------------------------------------------
+  db_table: service_providers
+
+  الحقل                  | النوع              | الوصف
+  -----------------------|--------------------|----------------------------------
+  id                     | PK                 |
+  user_id                | FK → users         | OneToOne
+  bio_ar, bio_en         | TEXT               | نبذة
+  national_id            | VARCHAR(50)        | رقم الهوية
+  id_document            | FILE               | مستند KYC
+  kyc_status             | VARCHAR(20)        | pending | approved | rejected
+  kyc_notes              | TEXT               | ملاحظات المراجعة
+  years_experience       | SMALLINT           | سنوات الخبرة
+  hourly_rate            | DECIMAL(10,2)      | السعر بالساعة
+  service_radius_km      | SMALLINT           | نطاق الخدمة (كم)
+  work_city              | VARCHAR(100)       | مدينة العمل
+  latitude, longitude    | DECIMAL(9,6)       | الموقع
+  is_available           | BOOLEAN            | متاح للطلبات
+  is_featured            | BOOLEAN            | مميز
+  badge_tier             | VARCHAR(20)        | bronze|silver|gold|platinum
+  average_rating         | DECIMAL(3,2)       | متوسط التقييم
+  total_reviews          | INT                | عدد التقييمات
+  completed_jobs         | INT                | الوظائف المكتملة
+  acceptance_rate        | DECIMAL(5,2)       | نسبة القبول
+  total_earnings         | DECIMAL(12,2)      | إجمالي الأرباح
+  portfolio_description  | TEXT               | وصف المعرض
+  banned                 | BOOLEAN            | محظور
+  ban_reason             | TEXT               | سبب الحظر
+
+--------------------------------------------------------------------------------
+6.4 جدول provider_availability (جدول التوفر)
+--------------------------------------------------------------------------------
+  db_table: provider_availability
+  UNIQUE: (provider_id, day_of_week, start_time)
+
+  provider_id    | FK → service_providers
+  day_of_week    | SMALLINT (0 = الإثنين)
+  start_time     | TIME
+  end_time       | TIME
+  is_active      | BOOLEAN
+
+--------------------------------------------------------------------------------
+6.5 جدول favorite_providers (المفضلة)
+--------------------------------------------------------------------------------
+  db_table: favorite_providers
+  UNIQUE: (customer_id, provider_id)
+
+--------------------------------------------------------------------------------
+6.6 جدول admin_logs (سجل المدير)
+--------------------------------------------------------------------------------
+  db_table: admin_logs
+
+  admin_id       | FK → users (SET NULL)
+  action         | VARCHAR(100)
+  target_model   | VARCHAR(50)
+  target_id      | VARCHAR(50)
+  details        | JSON
+  ip_address     | IP
+  created_at     | DATETIME
+
+--------------------------------------------------------------------------------
+6.7 جدول service_categories (تصنيفات الخدمات)
+--------------------------------------------------------------------------------
+  db_table: service_categories
+
+  slug           | VARCHAR unique
+  name_ar        | VARCHAR(100)
+  name_en        | VARCHAR(100)
+  description_ar | TEXT
+  description_en | TEXT
+  icon           | VARCHAR(50)   (اسم أيقونة lucide)
+  color          | VARCHAR(7)    (#hex)
+  is_active      | BOOLEAN
+  sort_order     | SMALLINT
+
+--------------------------------------------------------------------------------
+6.8 جدول services (الخدمات العامة)
+--------------------------------------------------------------------------------
+  db_table: services
+
+  category_id    | FK → service_categories (CASCADE)
+  name_ar        | VARCHAR(150)
+  name_en        | VARCHAR(150)
+  description_ar | TEXT
+  description_en | TEXT
+  base_price     | DECIMAL(10,2)
+  is_active      | BOOLEAN
+
+--------------------------------------------------------------------------------
+6.9 جدول provider_services (عرض الحرفي)
+--------------------------------------------------------------------------------
+  db_table: provider_services
+  UNIQUE: (provider_id, service_id)
+
+  provider_id      | FK → service_providers
+  service_id       | FK → services
+  offer_title_ar   | VARCHAR(150)   عنوان البطاقة للعميل (مثل: خدمة كهربائي)
+  price_subtitle   | VARCHAR(200)   سطر ثانوي (مثل: سعر يبدأ من 80 ر.س/ساعة)
+  price            | DECIMAL(10,2)  السعر الرئيسي
+  description      | TEXT
+  is_active        | BOOLEAN
+
+--------------------------------------------------------------------------------
+6.10 جدول service_deletion_requests (طلب حذف خدمة)
+--------------------------------------------------------------------------------
+  db_table: service_deletion_requests
+
+  provider_service_id | FK → provider_services (CASCADE)
+  reason              | TEXT
+  status              | pending | approved | rejected
+  admin_notes         | TEXT
+  reviewed_by_id      | FK → users
+  reviewed_at         | DATETIME
+  created_at          | DATETIME
+
+  ملاحظة: الحرفي لا يحذف مباشرة — يطلب والمدير يوافق.
+
+--------------------------------------------------------------------------------
+6.11 جدول portfolio_images (معرض الأعمال)
+--------------------------------------------------------------------------------
+  db_table: portfolio_images
+  provider_id | FK, image | FILE, caption | VARCHAR, created_at
+
+--------------------------------------------------------------------------------
+6.12 جدول promo_codes (أكواد الخصم)
+--------------------------------------------------------------------------------
+  db_table: promo_codes
+  code | unique, discount_percent, discount_amount, max_uses, used_count,
+  valid_from, valid_until, is_active, min_order_amount
+
+--------------------------------------------------------------------------------
+6.13 جدول orders (الطلبات) — الأهم
+--------------------------------------------------------------------------------
+  db_table: orders
+
+  الحقل                  | النوع              | الوصف
+  -----------------------|--------------------|----------------------------------
+  id                     | PK                 |
+  order_number           | VARCHAR(20) unique | رقم تلقائي
+  customer_id            | FK → customers     | CASCADE
+  provider_id            | FK → service_providers | nullable, SET NULL
+  service_id             | FK → services      | PROTECT
+  status                 | VARCHAR(20)        | انظر الجدول أدناه
+  title                  | VARCHAR(200)       |
+  description            | TEXT               |
+  address                | TEXT               |
+  city                   | VARCHAR(100)       |
+  latitude, longitude    | DECIMAL(9,6)       |
+  scheduled_at           | DATETIME           | موعد التنفيذ
+  is_urgent              | BOOLEAN            |
+  paint_type             | VARCHAR            | interior|exterior|decorative
+  paint_quality          | VARCHAR            | economy|medium|premium
+  area_sqm               | DECIMAL(8,2)       | مساحة الدهان
+  estimated_price        | DECIMAL(10,2)      |
+  final_price            | DECIMAL(10,2)      | السعر النهائي عند الإكمال
+  promo_code_id          | FK → promo_codes   | nullable
+  discount_amount        | DECIMAL(10,2)      |
+  platform_commission    | DECIMAL(10,2)      | عمولة المنصة
+  provider_notes         | TEXT               |
+  cancellation_reason    | TEXT               |
+  cancelled_by_id        | FK → users         |
+  accepted_at            | DATETIME           |
+  started_at             | DATETIME           |
+  completed_at           | DATETIME           |
+  created_at, updated_at | DATETIME           |
+
+  حالات الطلب (status):
+  ---------------------|------------------------------------------
+  pending              | قيد الانتظار — طلب جديد
+  accepted             | مقبول — قبل الحرفي
+  in_progress          | قيد التنفيذ
+  not_completed        | لم يكتمل
+  completed            | مكتمل — يُنشأ دفع ويُحدّث الأرباح
+  cancelled            | ملغي
+  disputed             | نزاع
+
+--------------------------------------------------------------------------------
+6.14 جدول order_images
+--------------------------------------------------------------------------------
+  db_table: order_images
+  order_id | FK, image | FILE, uploaded_at
+
+--------------------------------------------------------------------------------
+6.15 جدول order_offers (عروض أسعار)
+--------------------------------------------------------------------------------
+  db_table: order_offers
+  UNIQUE: (order_id, provider_id)
+  order_id, provider_id, price, message, estimated_duration_hours, is_accepted
+
+--------------------------------------------------------------------------------
+6.16 جدول ratings (التقييمات)
+--------------------------------------------------------------------------------
+  db_table: ratings
+  order_id | OneToOne → orders
+  customer_id, provider_id, score (1-5), comment,
+  punctuality, quality, communication, provider_reply, created_at
+
+--------------------------------------------------------------------------------
+6.17 جدول support_tickets (الدعم الفني)
+--------------------------------------------------------------------------------
+  db_table: support_tickets
+  status: open | in_progress | resolved | closed
+
+--------------------------------------------------------------------------------
+6.18 جدول payments (المدفوعات)
+--------------------------------------------------------------------------------
+  db_table: payments
+  order_id | OneToOne
+  amount, commission, provider_payout,
+  method: cash | card | wallet
+  status: pending | completed | failed | refunded
+  transaction_id, stripe_payment_intent, paid_at, created_at
+
+--------------------------------------------------------------------------------
+6.19 جدول provider_payouts (سحوبات الحرفي)
+--------------------------------------------------------------------------------
+  db_table: provider_payouts
+  status: pending | paid | failed
+
+--------------------------------------------------------------------------------
+6.20 جدول conversations + messages (الدردشة)
+--------------------------------------------------------------------------------
+  conversations: order_id (OneToOne), customer_id, provider_id → users
+  messages: conversation_id, sender_id, content, attachment, is_read, read_at
+
+--------------------------------------------------------------------------------
+6.21 جدول notifications (الإشعارات)
+--------------------------------------------------------------------------------
+  db_table: notifications
+  type: order_new | order_accepted | order_status | message | payment | promo | system
+  user_id, title_ar, title_en, body_ar, body_en, data (JSON), is_read, created_at
+
+
+================================================================================
+7. سير عمل الطلب وتأثيره على MySQL
+================================================================================
+
+  1) إنشاء طلب:
+     INSERT INTO orders (status=pending أو in_progress عند الحجز المباشر)
+     provider_id مطلوب عند الحجز المباشر من السوق
+
+  2) قبول الحرفي:
+     UPDATE orders SET status='accepted', accepted_at=NOW()
+
+  3) بدء التنفيذ:
+     UPDATE orders SET status='in_progress', started_at=NOW()
+
+  4) إكمال الطلب:
+     UPDATE orders SET status='completed', final_price=..., completed_at=NOW()
+     INSERT/UPDATE payments SET status='completed'
+     UPDATE service_providers SET total_earnings = total_earnings + provider_payout
+
+  5) تقييم العميل:
+     INSERT INTO ratings (...)
+
+  6) لم يكتمل (من الحرفي):
+     UPDATE orders SET status='not_completed'
+
+  7) التراجع من مكتمل:
+     DELETE من ratings و payments
+     تعديل total_earnings
+     تغيير status إلى in_progress أو accepted أو not_completed
+
+
+================================================================================
+8. أوامر SQL مفيدة
+================================================================================
+
+  SHOW DATABASES;
+  USE khadamak;
+  SHOW TABLES;
+
+  -- المستخدمون
+  SELECT id, username, role, phone, is_verified FROM users LIMIT 20;
+
+  -- الحرفيون وKYC
+  SELECT p.id, u.username, p.kyc_status, p.work_city, p.total_earnings, p.average_rating
+  FROM service_providers p
+  JOIN users u ON p.user_id = u.id;
+
+  -- الطلبات
+  SELECT order_number, status, final_price, created_at
+  FROM orders ORDER BY id DESC LIMIT 20;
+
+  -- إحصائية حسب الحالة
+  SELECT status, COUNT(*) AS cnt FROM orders GROUP BY status;
+
+  -- عروض الحرفي
+  SELECT ps.id, u.username, s.name_ar, ps.price, ps.offer_title_ar
+  FROM provider_services ps
+  JOIN service_providers p ON ps.provider_id = p.id
+  JOIN users u ON p.user_id = u.id
+  JOIN services s ON ps.service_id = s.id;
+
+  -- المدفوعات
+  SELECT o.order_number, pay.amount, pay.status, pay.provider_payout
+  FROM payments pay JOIN orders o ON pay.order_id = o.id;
+
+
+================================================================================
+9. نسخ احتياطي واستعادة MySQL (Docker)
+================================================================================
+
+  نسخ احتياطي:
+  docker compose -p khadamak exec mysql mysqldump -u khadamak -pkhadamak_secret khadamak > backup.sql
+
+  استعادة:
+  docker compose -p khadamak exec -T mysql mysql -u khadamak -pkhadamak_secret khadamak < backup.sql
+
+  الدخول لـ MySQL CLI:
+  docker compose -p khadamak exec mysql mysql -u khadamak -pkhadamak_secret khadamak
+
+
+================================================================================
+10. واجهات API الرئيسية
+================================================================================
+
+  POST   /api/auth/register/              تسجيل مستخدم جديد
+  POST   /api/auth/login/                 تسجيل دخول JWT
+  POST   /api/auth/token/refresh/         تجديد التوكن
+  GET    /api/auth/providers/             قائمة الحرفيين
+  GET    /api/auth/providers/{id}/        تفاصيل حرفي
+  GET    /api/auth/providers/search/      بحث (مدينة، تقييم، ...)
+
+  GET    /api/services/categories/        التصنيفات
+  GET    /api/services/marketplace/       السوق (عروض للعملاء)
+  GET    /api/services/                   الخدمات
+
+  POST   /api/orders/                     إنشاء طلب
+  GET    /api/orders/                     قائمة الطلبات
+  POST   /api/orders/{id}/accept/         قبول (حرفي)
+  POST   /api/orders/{id}/complete/       إكمال
+  POST   /api/orders/{id}/rate/           تقييم
+
+  GET    /api/payments/provider/earnings/  أرباح الحرفي
+  GET    /api/core/admin/dashboard/       لوحة المدير (admin فقط)
+  GET    /api/core/match/                 مطابقة ذكية
+
+  Swagger:  http://localhost:8000/api/docs/
+  Schema:   http://localhost:8000/api/schema/
+
+
+================================================================================
+11. Docker Compose — الخدمات والمنافذ
+================================================================================
+
+  الخدمة    | الصورة              | المنفذ على الجهاز
+  ----------|---------------------|--------------------
+  mysql     | mysql:8.0           | 3306
+  redis     | redis:7-alpine      | 6379
+  backend   | build backend/      | 8000
+  frontend  | nginx + React build | 8080 → 80 داخل الحاوية
+  celery    | (اختياري profile)   | —
+
+  COMPOSE_PROJECT_NAME=khadamak  (مطلوب مع المسارات العربية)
+
+
+================================================================================
+12. الأمان والتوصيات
+================================================================================
+
+  - غيّر SECRET_KEY وكلمات مرور MySQL في الإنتاج
+  - لا تعرّض منفذ 3306 للإنترنت العام
+  - استخدم HTTPS أمام nginx
+  - نسخ احتياطي دوري لـ volume: mysql_data
+  - راجع سجلات admin_logs لمراقبة إجراءات المدير
+
+
+================================================================================
+13. توليد PDF من هذا المشروع
+================================================================================
+
+  python docs/generate_documentation_pdf.py
+
+  ينشئ: docs/Khadamak_Documentation_AR.pdf
+
+
+================================================================================
+                         نهاية التوثيق
+================================================================================

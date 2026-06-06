@@ -1,0 +1,42 @@
+erDiagram
+    %% ============ ACCOUNTS ============
+    users ||--o| customers : has
+    users ||--o| service_providers : has
+    users ||--o{ notifications : receives
+    users ||--o{ messages : sends
+    users ||--o{ support_tickets : opens
+    users ||--o{ admin_logs : performs
+    users ||--o{ orders : cancelled_by
+
+    customers ||--o| customers : referred_by
+    customers ||--o{ orders : places
+    customers ||--o{ ratings : gives
+    customers ||--o{ favorite_providers : saves
+
+    service_providers ||--o{ provider_availability : schedules
+    service_providers ||--o{ orders : fulfills
+    service_providers ||--o{ provider_services : offers
+    service_providers ||--o{ portfolio_images : showcases
+    service_providers ||--o{ order_offers : bids
+    service_providers ||--o{ ratings : receives
+    service_providers ||--o{ provider_payouts : withdraws
+    service_providers ||--o{ favorite_providers : favorited
+
+    %% ============ SERVICES ============
+    service_categories ||--o{ services : contains
+    services ||--o{ orders : requested
+    services ||--o{ provider_services : priced
+
+    %% ============ ORDERS ============
+    promo_codes ||--o{ orders : applied
+    orders ||--o{ order_images : has
+    orders ||--o{ order_offers : receives
+    orders ||--o| payments : paid_by
+    orders ||--o| ratings : rated
+    orders ||--o| conversations : chats
+    orders ||--o{ support_tickets : related
+
+    %% ============ CHAT (participants are users, not profile tables) ============
+    conversations }o--|| users : customer
+    conversations }o--|| users : provider
+    conversations ||--o{ messages : contains
